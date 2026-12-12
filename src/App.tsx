@@ -194,7 +194,12 @@ const AuthenticatedLayout = () => {
 const ProtectedRoutes = () => {
   const { user, loading } = useAuth();
   const { profile, loading: profileLoading, refetch } = useProfile();
-  const pendingToken = localStorage.getItem('pending_invite_token');
+  let pendingToken: string | null = null;
+  try {
+    pendingToken = localStorage.getItem('pending_invite_token');
+  } catch {
+    pendingToken = null;
+  }
 
   if (loading || profileLoading) return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Carregando...</div>;
   if (!user) {
