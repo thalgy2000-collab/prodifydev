@@ -9,6 +9,7 @@ import { useOKRStore } from '@/hooks/useOKRStore';
 import { KeyResult, OKRCategory, Objective } from '@/types/okr';
 import OKRCard from '@/components/OKRCard';
 import AnnualOKRCompactRow from '@/components/AnnualOKRCompactRow';
+import AnnualOKRWrappedModal from '@/components/AnnualOKRWrappedModal';
 import CreateOKRDialog from '@/components/CreateOKRDialog';
 import ImportOKRDialog from '@/components/ImportOKRDialog';
 import GenerateOKRWithAIDialog from '@/components/GenerateOKRWithAIDialog';
@@ -16,7 +17,7 @@ import { getCurrentQuarter, OKR_CATEGORIES } from '@/types/okr';
 import QuarterSelector from '@/components/QuarterSelector';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Target, Search, CalendarDays, Layers, ArrowRight, ChevronsUpDown } from 'lucide-react';
+import { Target, Search, CalendarDays, Layers, ArrowRight, ChevronsUpDown, Sparkles } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useFeatureTour } from '@/hooks/useFeatureTour';
 import { okrTourSteps } from '@/lib/featureTours';
@@ -64,6 +65,7 @@ const OKRPage = () => {
   const [progressFilter, setProgressFilter] = useState<'all' | 'low' | 'medium' | 'high'>('all');
   const [annualGroupBy, setAnnualGroupBy] = usePersistedState<'quarter' | 'category'>('okr_annual_group_by', 'quarter');
   const [expandedAnnualIds, setExpandedAnnualIds] = useState<Record<string, boolean>>({});
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const dragSourceCategory = useRef<string | null>(null);
@@ -236,6 +238,11 @@ const OKRPage = () => {
     setSearchParams({ highlight: objectiveId });
   }, [setSelectedQuarter, setSearchParams]);
 
+  const hasYearObjectives = useMemo(() => {
+    const yearRegex = new RegExp(`^Q[1-4]\\s+${selectedYear}$`);
+    return objectives.some(o => yearRegex.test(o.quarter));
+  }, [objectives, selectedYear]);
+
   const { TourElement } = useFeatureTour('okrs', okrTourSteps);
 
   if (loading) {
@@ -251,6 +258,16 @@ const OKRPage = () => {
           <p className="text-sm text-muted-foreground">Gerencie seus objetivos e resultados-chave</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {hasYearObjectives && (
+            <button
+              type="button"
+              onClick={() => setWrappedOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-500 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity"
+            >
+              <Sparkles className="h-4 w-4" />
+              Retrospectiva {selectedYear}
+            </button>
+          )}
           <span data-tour-feature="okr-generate-ai"><GenerateOKRWithAIDialog onImported={refetch} quarter={dialogQuarter} /></span>
           <span data-tour-feature="okr-import"><ImportOKRDialog onImported={refetch} quarter={dialogQuarter} /></span>
           <span data-tour-feature="okr-create"><CreateOKRDialog quarter={dialogQuarter} onAdd={handleAddObjective} /></span>
@@ -328,9 +345,21 @@ const OKRPage = () => {
       {filteredAndSearched.length > 0 && (
         <div data-tour-feature="okr-overall" className="rounded-xl border border-border bg-card p-5 space-y-4">
           <div>
-            <p className="text-sm text-muted-foreground mb-2">
-              {isAnnualView ? `Progresso geral — Ano ${selectedYear}` : `Progresso geral — ${selectedQuarter}`}
-            </p>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <p className="text-sm text-muted-foreground">
+                {isAnnualView ? `Progresso geral — Ano ${selectedYear}` : `Progresso geral — ${selectedQuarter}`}
+              </p>
+              {isAnnualView && hasYearObjectives && (
+                <button
+                  type="button"
+                  onClick={() => setWrappedOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-500 px-3 py-1 text-xs font-semibold text-white hover:opacity-95 transition-opacity"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Ver Retrospectiva {selectedYear}
+                </button>
+              )}
+            </div>
             <div className="flex items-end justify-between mb-3">
               <span className="text-3xl font-bold text-foreground">{overallProgress}%</span>
               <span className="text-sm font-medium text-muted-foreground">
@@ -546,6 +575,14 @@ const OKRPage = () => {
           })()}
         </div>
       )}
+
+      <AnnualOKRWrappedModal
+        open={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        year={selectedYear}
+        productName={activeProduct?.name || 'Prodify'}
+        objectives={objectives}
+      />
     </div>
   );
 };

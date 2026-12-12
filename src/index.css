@@ -199,3 +199,45 @@ input[type="number"]::-webkit-outer-spin-button {
 input[type="number"] {
   -moz-appearance: textfield;
 }
+
+@keyframes wrapped-pop {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-wrapped-pop {
+  animation: wrapped-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes wrapped-float {
+  0%, 100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(14px, -18px) scale(1.08);
+  }
+}
+
+.animate-wrapped-float {
+  animation: wrapped-float 7s ease-in-out infinite;
+}
+
+@keyframes wrapped-bar-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.animate-wrapped-bar-y {
+  transform-origin: bottom;
+  animation: wrapped-bar-y 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
