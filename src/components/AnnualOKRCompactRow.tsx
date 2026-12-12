@@ -48,7 +48,7 @@ const AnnualOKRCompactRow = ({
               className="h-2 w-2 rounded-full mt-1.5 shrink-0"
               style={{ backgroundColor: `hsl(${category.color})` }}
             />
-            <span className="text-xs sm:text-sm font-medium text-foreground leading-snug line-clamp-2 text-left">
+            <span className="text-xs sm:text-sm font-medium text-foreground leading-snug line-clamp-2 break-words text-left">
               {objective.title}
             </span>
           </div>
@@ -88,7 +88,7 @@ const AnnualOKRCompactRow = ({
             return (
               <div key={kr.id} className="space-y-1">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs text-foreground/90 leading-snug">{kr.title}</span>
+                  <span className="text-xs text-foreground/90 leading-snug min-w-0 flex-1 break-words">{kr.title}</span>
                   <span className="font-mono text-[11px] text-muted-foreground shrink-0">{pct}%</span>
                 </div>
                 <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">

@@ -34,14 +34,14 @@ const QuarterSelector = ({ selectedQuarter, onQuarterChange, showAnnual = false 
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
-      <div className="grid grid-cols-4 gap-2 w-full max-w-2xl">
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-2 w-full max-w-2xl">
         {[1, 2, 3, 4].map(q => {
           const isActive = !isAnnual && q === activeQ;
           return (
             <button
               key={q}
               onClick={() => onQuarterChange(`Q${q} ${year}`)}
-              className={`rounded-lg px-5 py-2.5 text-sm font-medium transition-colors border ${
+              className={`rounded-lg px-1.5 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-medium whitespace-nowrap transition-colors border ${
                 isActive
                   ? 'bg-primary text-primary-foreground border-primary'
                   : 'bg-secondary text-muted-foreground border-border hover:text-foreground hover:bg-secondary/80'
@@ -55,7 +55,7 @@ const QuarterSelector = ({ selectedQuarter, onQuarterChange, showAnnual = false 
       {showAnnual && (
         <button
           onClick={() => onQuarterChange(`ALL ${year}`)}
-          className={`w-full max-w-2xl flex items-center justify-center gap-2 rounded-lg px-5 py-2 text-sm font-medium transition-colors border ${
+          className={`w-full max-w-2xl flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-medium transition-colors border ${
             isAnnual
               ? 'bg-primary text-primary-foreground border-primary'
               : 'bg-secondary/60 text-muted-foreground border-border hover:text-foreground hover:bg-secondary'

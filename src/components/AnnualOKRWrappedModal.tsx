@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Objective } from '@/types/okr';
 import {
   computeWrappedStats,
@@ -83,6 +84,8 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [progress, setProgress] = useState(0);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef(false);
 
   // Reset story when opened
   useEffect(() => {
@@ -129,28 +132,26 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
     setIsPaused(false);
   }, []);
 
-  // Auto-advance timer
+  // Auto-advance timer (StrictMode-safe: never calls another setter inside state updater)
   useEffect(() => {
     if (!open || isPaused) return;
     const stepMs = 50;
     const increment = (stepMs / SLIDE_DURATION_MS) * 100;
 
     const timer = window.setInterval(() => {
-      setProgress(prev => {
-        const next = prev + increment;
-        if (next >= 100) {
-          if (slideIndex < SLIDE_COUNT - 1) {
-            setSlideIndex(idx => (idx < SLIDE_COUNT - 1 ? idx + 1 : idx));
-            return 0;
-          }
-          return 100;
-        }
-        return next;
-      });
+      setProgress(prev => Math.min(100, prev + increment));
     }, stepMs);
 
     return () => window.clearInterval(timer);
   }, [open, isPaused, slideIndex]);
+
+  useEffect(() => {
+    if (!open || isPaused || progress < 100) return;
+    if (slideIndex < SLIDE_COUNT - 1) {
+      setSlideIndex(idx => Math.min(SLIDE_COUNT - 1, idx + 1));
+      setProgress(0);
+    }
+  }, [open, isPaused, progress, slideIndex]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -179,6 +180,10 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
   if (!open) return null;
 
   const handleCardTap = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (swipedRef.current) {
+      swipedRef.current = false;
+      return;
+    }
     if ((e.target as HTMLElement).closest('button')) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
@@ -186,6 +191,27 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
       goPrev();
     } else {
       goNext();
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    swipedRef.current = false;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+      swipedRef.current = true;
+      if (dx < 0) goNext();
+      else goPrev();
     }
   };
 
@@ -207,9 +233,9 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
 
   const gradientClass = SLIDE_GRADIENTS[slideIndex] || SLIDE_GRADIENTS[0];
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-0 sm:p-4"
+      className="fixed inset-0 z-[100] h-[100dvh] w-full flex items-center justify-center bg-black/90 backdrop-blur-md p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Prodify Wrapped ${year}`}
@@ -228,7 +254,9 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
       {/* Main Story Frame */}
       <div
         onClick={handleCardTap}
-        className={`relative w-full h-full sm:h-[min(860px,92vh)] sm:max-w-[440px] sm:rounded-3xl overflow-hidden shadow-2xl border border-white/15 flex flex-col select-none text-white transition-colors duration-500 ${gradientClass}`}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className={`relative w-full h-full sm:h-[min(860px,92dvh)] sm:max-w-[440px] sm:rounded-3xl overflow-hidden shadow-2xl border-0 sm:border sm:border-white/15 flex flex-col select-none text-white transition-colors duration-500 ${gradientClass}`}
       >
         {/* Floating Ambient Blurred Orbs */}
         <div className="pointer-events-none absolute -top-20 -left-16 h-64 w-64 rounded-full bg-white/15 blur-3xl animate-wrapped-float" />
@@ -239,7 +267,7 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
 
         {/* Top Progress Bars + Controls */}
         <div className="relative z-20 shrink-0">
-          <div className="flex gap-1.5 px-4 pt-3.5">
+          <div className="flex gap-1.5 px-4 pt-[max(0.875rem,env(safe-area-inset-top))]">
             {Array.from({ length: SLIDE_COUNT }).map((_, i) => {
               const fill = i < slideIndex ? 100 : i === slideIndex ? progress : 0;
               return (
@@ -254,14 +282,14 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
           </div>
 
           <div className="px-4 pt-3 flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-black/30 backdrop-blur-sm px-3 py-1 text-xs font-medium text-white/90 border border-white/10">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-black/30 backdrop-blur-sm px-3 py-1 text-xs font-medium text-white/90 border border-white/10 min-w-0">
               <Sparkles className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-              <span className="truncate max-w-[200px]">
+              <span className="truncate max-w-[180px] sm:max-w-[200px]">
                 {productName} • {year}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={e => {
@@ -291,7 +319,7 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
         {/* Slide Body */}
         <div
           key={slideIndex}
-          className="relative z-10 flex-1 flex flex-col justify-between px-6 py-6 overflow-y-auto"
+          className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-4 sm:px-6 py-4 sm:py-5 overflow-y-auto overscroll-contain"
         >
           {/* SLIDE 0: Capa */}
           {slideIndex === 0 && (
@@ -363,14 +391,14 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
                 )}
               </div>
 
-              <div className="rounded-2xl bg-black/25 backdrop-blur-md border border-white/15 p-5">
-                <div className="grid grid-cols-4 gap-3 items-end h-44 pt-6">
+              <div className="rounded-2xl bg-black/25 backdrop-blur-md border border-white/15 p-4 sm:p-5">
+                <div className="grid grid-cols-4 gap-2 sm:gap-3 items-end pt-2">
                   {stats.quarters.map((qStat, idx) => {
                     const isPeak = stats.peakQuarter?.q === qStat.q && qStat.count > 0;
                     const barHeightPct = qStat.count === 0 ? 6 : Math.max(10, qStat.progress);
                     return (
-                      <div key={qStat.label} className="flex flex-col items-center h-full justify-end gap-1.5">
-                        <div className="flex flex-col items-center">
+                      <div key={qStat.label} className="flex flex-col items-center justify-end gap-1.5">
+                        <div className="min-h-[36px] flex flex-col items-center justify-end">
                           {isPeak && <Crown className="h-4 w-4 text-amber-300 mb-0.5" />}
                           <span className="font-mono text-xs font-bold">
                             {qStat.count === 0 ? '—' : `${qStat.progress}%`}
@@ -598,10 +626,9 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
 
                 <div className="grid grid-cols-4 gap-2 pt-1">
                   {stats.quarters.map(qStat => (
-                    <div key={qStat.shortLabel} className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-white/75">{qStat.shortLabel}</span>
-                        <span className="font-mono font-semibold">{qStat.progress}%</span>
+                    <div key={qStat.shortLabel} className="space-y-1 text-center">
+                      <div className="font-mono text-[11px] font-semibold text-white">
+                        {qStat.progress}%
                       </div>
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
                         <div
@@ -609,27 +636,28 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
                           style={{ width: `${qStat.progress}%` }}
                         />
                       </div>
+                      <div className="text-[11px] text-white/75">{qStat.shortLabel}</div>
                     </div>
                   ))}
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleDownloadPng}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-white text-zinc-950 hover:bg-white/90 px-4 py-3 text-sm font-bold transition-colors"
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-white text-zinc-950 hover:bg-white/90 px-3 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors"
                 >
-                  <Download className="h-4 w-4" />
-                  Baixar Card (PNG)
+                  <Download className="h-4 w-4 shrink-0" />
+                  Baixar PNG
                 </button>
                 <button
                   type="button"
                   onClick={handleCopySummary}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-4 py-3 text-sm font-semibold text-white transition-colors"
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2.5 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors"
                 >
-                  <Copy className="h-4 w-4" />
+                  <Copy className="h-4 w-4 shrink-0" />
                   Copiar Resumo
                 </button>
               </div>
@@ -645,9 +673,9 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
           )}
 
           {/* Footer hint */}
-          <div className="pt-3 flex items-center justify-between text-xs text-white/60">
+          <div className="pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-between text-xs text-white/60 shrink-0">
             <span>{slideIndex + 1} / {SLIDE_COUNT}</span>
-            <span>{slideIndex < SLIDE_COUNT - 1 ? 'Toque para avançar →' : 'Prodify Wrapped'}</span>
+            <span>{slideIndex < SLIDE_COUNT - 1 ? 'Toque ou deslize →' : 'Prodify Wrapped'}</span>
           </div>
         </div>
       </div>
@@ -662,7 +690,8 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
       >
         <ChevronRight className="h-6 w-6" />
       </button>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

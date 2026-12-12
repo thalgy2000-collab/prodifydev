@@ -262,9 +262,9 @@ const OKRPage = () => {
             <button
               type="button"
               onClick={() => setWrappedOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-500 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-500 px-3.5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
             >
-              <Sparkles className="h-4 w-4" />
+              <Sparkles className="h-4 w-4 shrink-0" />
               Retrospectiva {selectedYear}
             </button>
           )}
@@ -302,39 +302,39 @@ const OKRPage = () => {
         </Select>
 
         {isAnnualView && (
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <div className="inline-flex rounded-lg border border-border bg-secondary/50 p-1">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="inline-flex flex-1 sm:flex-none rounded-lg border border-border bg-secondary/50 p-1">
               <button
                 type="button"
                 onClick={() => setAnnualGroupBy('quarter')}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                   annualGroupBy === 'quarter'
                     ? 'bg-background text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <CalendarDays className="h-3.5 w-3.5" />
+                <CalendarDays className="h-3.5 w-3.5 shrink-0" />
                 Por Trimestre
               </button>
               <button
                 type="button"
                 onClick={() => setAnnualGroupBy('category')}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                   annualGroupBy === 'category'
                     ? 'bg-background text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <Layers className="h-3.5 w-3.5" />
+                <Layers className="h-3.5 w-3.5 shrink-0" />
                 Por Categoria
               </button>
             </div>
             <button
               type="button"
               onClick={toggleExpandAllAnnual}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary whitespace-nowrap transition-colors"
             >
-              <ChevronsUpDown className="h-3.5 w-3.5" />
+              <ChevronsUpDown className="h-3.5 w-3.5 shrink-0" />
               {allAnnualExpanded ? 'Recolher KRs' : 'Expandir KRs'}
             </button>
           </div>
@@ -345,7 +345,7 @@ const OKRPage = () => {
       {filteredAndSearched.length > 0 && (
         <div data-tour-feature="okr-overall" className="rounded-xl border border-border bg-card p-5 space-y-4">
           <div>
-            <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <p className="text-sm text-muted-foreground">
                 {isAnnualView ? `Progresso geral — Ano ${selectedYear}` : `Progresso geral — ${selectedQuarter}`}
               </p>
@@ -353,9 +353,9 @@ const OKRPage = () => {
                 <button
                   type="button"
                   onClick={() => setWrappedOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-500 px-3 py-1 text-xs font-semibold text-white hover:opacity-95 transition-opacity"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-emerald-500 px-3 py-1 text-xs font-semibold text-white whitespace-nowrap hover:opacity-95 transition-opacity"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
                   Ver Retrospectiva {selectedYear}
                 </button>
               )}
@@ -428,27 +428,28 @@ const OKRPage = () => {
               .filter(qs => qs.objectives.length > 0)
               .map(qs => (
                 <div key={qs.label} className="rounded-xl border border-border bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-border pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-semibold text-foreground">{qs.label}</h2>
-                      <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-medium ${
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <h2 className="text-base font-semibold text-foreground whitespace-nowrap">{qs.label}</h2>
+                      <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-medium shrink-0 ${
                         qs.progress >= 70 ? 'bg-success/10 text-success' :
                         qs.progress >= 40 ? 'bg-warning/10 text-warning' :
                         'bg-destructive/10 text-destructive'
                       }`}>
                         {qs.progress}%
                       </span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">
                         {qs.count} {qs.count === 1 ? 'objetivo' : 'objetivos'}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setSelectedQuarter(qs.label)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary transition-colors"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary whitespace-nowrap transition-colors"
                     >
-                      Ver só {qs.label}
-                      <ArrowRight className="h-3.5 w-3.5" />
+                      <span className="sm:hidden">Ver Q{qs.q}</span>
+                      <span className="hidden sm:inline">Ver só {qs.label}</span>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   </div>
                   <div className="space-y-2">
