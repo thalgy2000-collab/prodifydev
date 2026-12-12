@@ -8,6 +8,7 @@ import { useUndoStack } from '@/hooks/useUndoStack';
 import { useOKRStore } from '@/hooks/useOKRStore';
 import { KeyResult, OKRCategory, Objective } from '@/types/okr';
 import OKRCard from '@/components/OKRCard';
+import AnnualOKRCompactRow from '@/components/AnnualOKRCompactRow';
 import CreateOKRDialog from '@/components/CreateOKRDialog';
 import ImportOKRDialog from '@/components/ImportOKRDialog';
 import GenerateOKRWithAIDialog from '@/components/GenerateOKRWithAIDialog';
@@ -15,7 +16,7 @@ import { getCurrentQuarter, OKR_CATEGORIES } from '@/types/okr';
 import QuarterSelector from '@/components/QuarterSelector';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Target, Search } from 'lucide-react';
+import { Target, Search, CalendarDays, Layers, ArrowRight, ChevronsUpDown } from 'lucide-react';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useFeatureTour } from '@/hooks/useFeatureTour';
 import { okrTourSteps } from '@/lib/featureTours';
@@ -61,6 +62,8 @@ const OKRPage = () => {
   }, [highlightId, setSearchParams]);
   const [searchText, setSearchText] = useState('');
   const [progressFilter, setProgressFilter] = useState<'all' | 'low' | 'medium' | 'high'>('all');
+  const [annualGroupBy, setAnnualGroupBy] = usePersistedState<'quarter' | 'category'>('okr_annual_group_by', 'quarter');
+  const [expandedAnnualIds, setExpandedAnnualIds] = useState<Record<string, boolean>>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const dragSourceCategory = useRef<string | null>(null);
@@ -160,7 +163,28 @@ const OKRPage = () => {
     }
   }, [objectives, updateKeyResult, push]);
 
-  const filtered = getObjectivesByQuarter(selectedQuarter);
+  const annualMatch = selectedQuarter.match(/^ALL\s+(\d{4})$/);
+  const isAnnualView = !!annualMatch;
+  const selectedYear = annualMatch
+    ? parseInt(annualMatch[1])
+    : (() => {
+        const m = selectedQuarter.match(/^Q\d\s+(\d{4})$/);
+        return m ? parseInt(m[1]) : new Date().getFullYear();
+      })();
+  const dialogQuarter = isAnnualView ? getCurrentQuarter() : selectedQuarter;
+
+  const filtered = useMemo(() => {
+    if (!isAnnualView) return getObjectivesByQuarter(selectedQuarter);
+    const quarterOrder: Record<string, number> = {
+      [`Q1 ${selectedYear}`]: 1,
+      [`Q2 ${selectedYear}`]: 2,
+      [`Q3 ${selectedYear}`]: 3,
+      [`Q4 ${selectedYear}`]: 4,
+    };
+    return objectives
+      .filter(o => quarterOrder[o.quarter] !== undefined)
+      .sort((a, b) => (quarterOrder[a.quarter] - quarterOrder[b.quarter]) || ((a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
+  }, [isAnnualView, selectedQuarter, selectedYear, objectives, getObjectivesByQuarter]);
 
   const filteredAndSearched = filtered.filter(obj => {
     const progress = getObjectiveProgress(obj);
@@ -176,9 +200,41 @@ const OKRPage = () => {
   const overallProgress = useMemo(() => {
     const allKRs = filteredAndSearched.flatMap(o => o.keyResults);
     if (allKRs.length === 0) return 0;
-    const total = allKRs.reduce((acc, kr) => acc + (kr.targetValue > 0 ? (kr.currentValue / kr.targetValue) * 100 : 0), 0);
+    const total = allKRs.reduce((acc, kr) => acc + (kr.targetValue > 0 ? Math.min(100, (kr.currentValue / kr.targetValue) * 100) : 0), 0);
     return Math.round(total / allKRs.length);
   }, [filteredAndSearched]);
+
+  const quarterSummaries = useMemo(() => {
+    if (!isAnnualView) return [];
+    return [1, 2, 3, 4].map(q => {
+      const label = `Q${q} ${selectedYear}`;
+      const qObjs = filteredAndSearched.filter(o => o.quarter === label);
+      const qKRs = qObjs.flatMap(o => o.keyResults);
+      const progress = qKRs.length === 0
+        ? 0
+        : Math.round(qKRs.reduce((acc, kr) => acc + (kr.targetValue > 0 ? Math.min(100, (kr.currentValue / kr.targetValue) * 100) : 0), 0) / qKRs.length);
+      return { q, label, count: qObjs.length, progress, objectives: qObjs };
+    });
+  }, [isAnnualView, selectedYear, filteredAndSearched]);
+
+  const toggleAnnualRow = useCallback((id: string) => {
+    setExpandedAnnualIds(prev => ({ ...prev, [id]: !prev[id] }));
+  }, []);
+
+  const allAnnualExpanded = filteredAndSearched.length > 0 && filteredAndSearched.every(o => !!expandedAnnualIds[o.id]);
+
+  const toggleExpandAllAnnual = useCallback(() => {
+    if (allAnnualExpanded) {
+      setExpandedAnnualIds({});
+    } else {
+      setExpandedAnnualIds(Object.fromEntries(filteredAndSearched.map(o => [o.id, true])));
+    }
+  }, [allAnnualExpanded, filteredAndSearched]);
+
+  const handleOpenInQuarter = useCallback((quarter: string, objectiveId: string) => {
+    setSelectedQuarter(quarter);
+    setSearchParams({ highlight: objectiveId });
+  }, [setSelectedQuarter, setSearchParams]);
 
   const { TourElement } = useFeatureTour('okrs', okrTourSteps);
 
@@ -195,14 +251,14 @@ const OKRPage = () => {
           <p className="text-sm text-muted-foreground">Gerencie seus objetivos e resultados-chave</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <span data-tour-feature="okr-generate-ai"><GenerateOKRWithAIDialog onImported={refetch} quarter={selectedQuarter} /></span>
-          <span data-tour-feature="okr-import"><ImportOKRDialog onImported={refetch} quarter={selectedQuarter} /></span>
-          <span data-tour-feature="okr-create"><CreateOKRDialog quarter={selectedQuarter} onAdd={handleAddObjective} /></span>
+          <span data-tour-feature="okr-generate-ai"><GenerateOKRWithAIDialog onImported={refetch} quarter={dialogQuarter} /></span>
+          <span data-tour-feature="okr-import"><ImportOKRDialog onImported={refetch} quarter={dialogQuarter} /></span>
+          <span data-tour-feature="okr-create"><CreateOKRDialog quarter={dialogQuarter} onAdd={handleAddObjective} /></span>
         </div>
       </div>
 
       <div data-tour-feature="okr-quarter">
-        <QuarterSelector selectedQuarter={selectedQuarter} onQuarterChange={setSelectedQuarter} />
+        <QuarterSelector selectedQuarter={selectedQuarter} onQuarterChange={setSelectedQuarter} showAnnual />
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
@@ -227,22 +283,104 @@ const OKRPage = () => {
             <SelectItem value="high">Alto (acima de 70%)</SelectItem>
           </SelectContent>
         </Select>
+
+        {isAnnualView && (
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="inline-flex rounded-lg border border-border bg-secondary/50 p-1">
+              <button
+                type="button"
+                onClick={() => setAnnualGroupBy('quarter')}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  annualGroupBy === 'quarter'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                Por Trimestre
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnnualGroupBy('category')}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  annualGroupBy === 'category'
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                Por Categoria
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={toggleExpandAllAnnual}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+            >
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+              {allAnnualExpanded ? 'Recolher KRs' : 'Expandir KRs'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Barra de progresso geral */}
       {filteredAndSearched.length > 0 && (
-        <div data-tour-feature="okr-overall" className="rounded-xl border border-border bg-card p-5">
-          <p className="text-sm text-muted-foreground mb-2">Progresso geral — {selectedQuarter}</p>
-          <div className="flex items-end justify-between mb-3">
-            <span className="text-3xl font-bold text-foreground">{overallProgress}%</span>
-            <span className="text-sm font-medium text-muted-foreground">{filteredAndSearched.length} {filteredAndSearched.length === 1 ? 'objetivo' : 'objetivos'}</span>
+        <div data-tour-feature="okr-overall" className="rounded-xl border border-border bg-card p-5 space-y-4">
+          <div>
+            <p className="text-sm text-muted-foreground mb-2">
+              {isAnnualView ? `Progresso geral — Ano ${selectedYear}` : `Progresso geral — ${selectedQuarter}`}
+            </p>
+            <div className="flex items-end justify-between mb-3">
+              <span className="text-3xl font-bold text-foreground">{overallProgress}%</span>
+              <span className="text-sm font-medium text-muted-foreground">
+                {filteredAndSearched.length} {filteredAndSearched.length === 1 ? 'objetivo' : 'objetivos'}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${overallProgress >= 70 ? 'bg-success' : overallProgress >= 40 ? 'bg-warning' : 'bg-destructive'}`}
+                style={{ width: `${overallProgress}%` }}
+              />
+            </div>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${overallProgress >= 70 ? 'bg-success' : overallProgress >= 40 ? 'bg-warning' : 'bg-destructive'}`}
-              style={{ width: `${overallProgress}%` }}
-            />
-          </div>
+
+          {/* Comparativo dos 4 trimestres no modo anual */}
+          {isAnnualView && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border">
+              {quarterSummaries.map(qs => (
+                <button
+                  key={qs.label}
+                  type="button"
+                  onClick={() => setSelectedQuarter(qs.label)}
+                  className="text-left rounded-lg border border-border bg-secondary/40 p-3 transition-colors hover:border-primary/50 hover:bg-secondary/70"
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs font-semibold text-foreground">{qs.label}</span>
+                    <span className={`font-mono text-xs font-semibold ${
+                      qs.count === 0 ? 'text-muted-foreground' :
+                      qs.progress >= 70 ? 'text-success' :
+                      qs.progress >= 40 ? 'text-warning' :
+                      'text-destructive'
+                    }`}>
+                      {qs.count === 0 ? '—' : `${qs.progress}%`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-background mb-1.5">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        qs.progress >= 70 ? 'bg-success' : qs.progress >= 40 ? 'bg-warning' : 'bg-destructive'
+                      }`}
+                      style={{ width: `${qs.count === 0 ? 0 : qs.progress}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {qs.count} {qs.count === 1 ? 'objetivo' : 'objetivos'}
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -250,8 +388,91 @@ const OKRPage = () => {
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-16 text-center">
           <Target className="mb-3 h-10 w-10 text-muted-foreground/50" />
           <p className="font-medium text-muted-foreground">Nenhum objetivo encontrado</p>
-          <p className="mt-1 text-sm text-muted-foreground/70">Crie seu primeiro objetivo para este trimestre</p>
+          <p className="mt-1 text-sm text-muted-foreground/70">
+            {isAnnualView ? `Nenhum objetivo encontrado para o ano ${selectedYear}` : 'Crie seu primeiro objetivo para este trimestre'}
+          </p>
         </div>
+      ) : isAnnualView ? (
+        annualGroupBy === 'quarter' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {quarterSummaries
+              .filter(qs => qs.objectives.length > 0)
+              .map(qs => (
+                <div key={qs.label} className="rounded-xl border border-border bg-card p-4 space-y-3">
+                  <div className="flex items-center justify-between border-b border-border pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-semibold text-foreground">{qs.label}</h2>
+                      <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-medium ${
+                        qs.progress >= 70 ? 'bg-success/10 text-success' :
+                        qs.progress >= 40 ? 'bg-warning/10 text-warning' :
+                        'bg-destructive/10 text-destructive'
+                      }`}>
+                        {qs.progress}%
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {qs.count} {qs.count === 1 ? 'objetivo' : 'objetivos'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuarter(qs.label)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary transition-colors"
+                    >
+                      Ver só {qs.label}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {qs.objectives.map(obj => (
+                      <AnnualOKRCompactRow
+                        key={obj.id}
+                        objective={obj}
+                        progress={getObjectiveProgress(obj)}
+                        showQuarterBadge={false}
+                        expanded={!!expandedAnnualIds[obj.id]}
+                        onToggle={() => toggleAnnualRow(obj.id)}
+                        onOpenInQuarter={handleOpenInQuarter}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {OKR_CATEGORIES.reduce((acc, cat) => {
+              const items = filteredAndSearched.filter(o => o.category === cat.value);
+              if (items.length > 0) acc.push({ category: cat, items });
+              return acc;
+            }, [] as { category: typeof OKR_CATEGORIES[number]; items: typeof filteredAndSearched }[]).map(({ category, items }) => (
+              <div key={category.value} className="rounded-xl border border-border bg-card p-4 space-y-3">
+                <div className="flex items-center gap-2 border-b border-border pb-2.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: `hsl(${category.color})` }}
+                  />
+                  <h2 className="text-base font-semibold text-foreground">{category.label}</h2>
+                  <span className="text-xs text-muted-foreground">
+                    ({items.length} {items.length === 1 ? 'objetivo' : 'objetivos'})
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {items.map(obj => (
+                    <AnnualOKRCompactRow
+                      key={obj.id}
+                      objective={obj}
+                      progress={getObjectiveProgress(obj)}
+                      showQuarterBadge
+                      expanded={!!expandedAnnualIds[obj.id]}
+                      onToggle={() => toggleAnnualRow(obj.id)}
+                      onOpenInQuarter={handleOpenInQuarter}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
       ) : (
         <div className="space-y-8">
           {(() => {

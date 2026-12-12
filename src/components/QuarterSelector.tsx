@@ -1,18 +1,26 @@
 import { Button } from '@/components/ui/button';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface Props {
   selectedQuarter: string;
   onQuarterChange: (quarter: string) => void;
+  showAnnual?: boolean;
 }
 
-const QuarterSelector = ({ selectedQuarter, onQuarterChange }: Props) => {
-  const match = selectedQuarter.match(/Q(\d)\s+(\d{4})/);
-  const activeQ = match ? parseInt(match[1]) : 1;
-  const year = match ? parseInt(match[2]) : new Date().getFullYear();
+const QuarterSelector = ({ selectedQuarter, onQuarterChange, showAnnual = false }: Props) => {
+  const annualMatch = selectedQuarter.match(/^ALL\s+(\d{4})$/);
+  const quarterMatch = selectedQuarter.match(/^Q(\d)\s+(\d{4})$/);
+  const isAnnual = !!annualMatch;
+  const activeQ = quarterMatch ? parseInt(quarterMatch[1]) : 1;
+  const year = annualMatch
+    ? parseInt(annualMatch[1])
+    : quarterMatch
+      ? parseInt(quarterMatch[2])
+      : new Date().getFullYear();
 
   const changeYear = (delta: number) => {
-    onQuarterChange(`Q${activeQ} ${year + delta}`);
+    const nextYear = year + delta;
+    onQuarterChange(isAnnual ? `ALL ${nextYear}` : `Q${activeQ} ${nextYear}`);
   };
 
   return (
@@ -28,7 +36,7 @@ const QuarterSelector = ({ selectedQuarter, onQuarterChange }: Props) => {
       </div>
       <div className="grid grid-cols-4 gap-2 w-full max-w-2xl">
         {[1, 2, 3, 4].map(q => {
-          const isActive = q === activeQ;
+          const isActive = !isAnnual && q === activeQ;
           return (
             <button
               key={q}
@@ -44,6 +52,20 @@ const QuarterSelector = ({ selectedQuarter, onQuarterChange }: Props) => {
           );
         })}
       </div>
+      {showAnnual && (
+        <button
+          onClick={() => onQuarterChange(`ALL ${year}`)}
+          className={`w-full max-w-2xl flex items-center justify-center gap-2 rounded-lg px-5 py-2 text-sm font-medium transition-colors border ${
+            isAnnual
+              ? 'bg-primary text-primary-foreground border-primary'
+              : 'bg-secondary/60 text-muted-foreground border-border hover:text-foreground hover:bg-secondary'
+          }`}
+          title={`Ver todos os OKRs de ${year}`}
+        >
+          <CalendarRange className="h-4 w-4 shrink-0" />
+          <span>Visão Anual — {year}</span>
+        </button>
+      )}
     </div>
   );
 };
