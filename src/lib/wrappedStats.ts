@@ -344,14 +344,14 @@ const drawRoundedRect = (
   ctx.closePath();
 };
 
-export const downloadWrappedCardPng = (stats: WrappedStats): void => {
+const renderWrappedCardCanvas = (stats: WrappedStats): HTMLCanvasElement | null => {
   const width = 1080;
   const height = 1920;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return null;
 
   // Base background
   ctx.fillStyle = '#09090b';
@@ -527,8 +527,67 @@ export const downloadWrappedCardPng = (stats: WrappedStats): void => {
   ctx.fillText(`prodify • retrospectiva anual de OKRs ${stats.year}`, width / 2, height - 72);
   ctx.textAlign = 'left';
 
+  return canvas;
+};
+
+export const downloadWrappedCardPng = (stats: WrappedStats): void => {
+  const canvas = renderWrappedCardCanvas(stats);
+  if (!canvas) return;
   const link = document.createElement('a');
   link.download = `prodify-retrospectiva-${stats.year}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
+};
+
+const triggerBlobDownload = (blob: Blob, filename: string): void => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.download = filename;
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+export type WrappedShareResult = 'shared' | 'downloaded' | 'cancelled' | 'error';
+
+export const shareWrappedCardToInstagram = async (
+  stats: WrappedStats,
+): Promise<WrappedShareResult> => {
+  const canvas = renderWrappedCardCanvas(stats);
+  if (!canvas) return 'error';
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/png'),
+  );
+  if (!blob) return 'error';
+
+  const filename = `prodify-retrospectiva-${stats.year}.png`;
+  const file = new File([blob], filename, { type: 'image/png' });
+
+  const canShareFile =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    (() => {
+      try {
+        return navigator.canShare({ files: [file] });
+      } catch {
+        return false;
+      }
+    })();
+
+  if (canShareFile) {
+    try {
+      // Pass only { files } so mobile share sheets surface Instagram Stories reliably
+      await navigator.share({ files: [file] });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+    }
+  }
+
+  triggerBlobDownload(blob, filename);
+  return 'downloaded';
 };

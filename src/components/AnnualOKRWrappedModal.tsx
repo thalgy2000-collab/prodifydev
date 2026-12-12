@@ -5,6 +5,7 @@ import {
   computeWrappedStats,
   buildWrappedShareText,
   downloadWrappedCardPng,
+  shareWrappedCardToInstagram,
 } from '@/lib/wrappedStats';
 import {
   Sparkles,
@@ -19,6 +20,7 @@ import {
   Download,
   Copy,
   RotateCcw,
+  Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -84,6 +86,7 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [sharing, setSharing] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
 
@@ -93,6 +96,7 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
       setSlideIndex(0);
       setIsPaused(false);
       setProgress(0);
+      setSharing(false);
     }
   }, [open, year]);
 
@@ -219,6 +223,22 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
     e.stopPropagation();
     downloadWrappedCardPng(stats);
     toast.success('Cartão salvo em PNG!');
+  };
+
+  const handleShareInstagram = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const result = await shareWrappedCardToInstagram(stats);
+      if (result === 'downloaded') {
+        toast.success('Imagem 9:16 salva! Abra o Instagram e publique nos Stories.');
+      } else if (result === 'error') {
+        toast.error('Não foi possível gerar a imagem para compartilhar.');
+      }
+    } finally {
+      setSharing(false);
+    }
   };
 
   const handleCopySummary = async (e: React.MouseEvent) => {
@@ -585,8 +605,8 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
 
           {/* SLIDE 6: Cartão Final Compartilhável */}
           {slideIndex === 6 && (
-            <div className="my-auto space-y-4 animate-wrapped-pop">
-              <div className="rounded-2xl bg-black/45 backdrop-blur-xl border border-white/20 p-5 space-y-4 shadow-xl">
+            <div className="my-auto space-y-3 animate-wrapped-pop">
+              <div className="rounded-2xl bg-black/45 backdrop-blur-xl border border-white/20 p-4 sm:p-5 space-y-3.5 shadow-xl">
                 <div className="flex items-center justify-between text-xs text-white/75">
                   <span className="font-bold tracking-wider uppercase text-emerald-300">
                     Prodify Wrapped {year}
@@ -643,32 +663,60 @@ const AnnualOKRWrappedModal = ({ open, onClose, year, productName, objectives }:
               </div>
 
               {/* Action Buttons */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={handleDownloadPng}
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-white text-zinc-950 hover:bg-white/90 px-3 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors"
+                  disabled={sharing}
+                  onClick={handleShareInstagram}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] hover:opacity-95 disabled:opacity-60 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-[0_4px_20px_rgba(220,39,67,0.35)] transition-opacity"
                 >
-                  <Download className="h-4 w-4 shrink-0" />
-                  Baixar PNG
+                  {sharing ? (
+                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                  ) : (
+                    <svg
+                      className="h-4 w-4 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+                    </svg>
+                  )}
+                  {sharing ? 'Preparando imagem...' : 'Compartilhar nos Stories'}
                 </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPng}
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-white text-zinc-950 hover:bg-white/90 px-3 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors"
+                  >
+                    <Download className="h-4 w-4 shrink-0" />
+                    Baixar PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopySummary}
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2.5 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors"
+                  >
+                    <Copy className="h-4 w-4 shrink-0" />
+                    Copiar Resumo
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={handleCopySummary}
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2.5 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors"
+                  onClick={handleReplay}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-black/30 hover:bg-black/45 border border-white/15 px-4 py-2.5 text-xs font-medium text-white/85 transition-colors"
                 >
-                  <Copy className="h-4 w-4 shrink-0" />
-                  Copiar Resumo
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Rever retrospectiva
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={handleReplay}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-black/30 hover:bg-black/45 border border-white/15 px-4 py-2.5 text-xs font-medium text-white/85 transition-colors"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Rever retrospectiva
-              </button>
             </div>
           )}
 
