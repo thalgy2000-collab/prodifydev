@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { Buffer } from "node:buffer";
 import { getDocumentProxy, extractText } from "https://esm.sh/unpdf@0.12.1";
 import mammoth from "npm:mammoth@1.12.0";
+import { callNvidiaChat, extractJsonFromContent, NvidiaHttpError } from "../_shared/nvidia.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -134,59 +135,23 @@ serve(async (req) => {
       );
     }
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      return new Response(JSON.stringify({ error: "LOVABLE_API_KEY not configured" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
     const userPrompt = `Trimestre alvo: ${quarterHint}.\n\nAnalise o seguinte conteúdo e extraia OKRs:\n\n${textForAi}`;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-pro",
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
-      }),
+    const data = await callNvidiaChat({
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      fallbackModel: "qwen/qwen4-35b-a3b",
+      temperature: 0.2,
+      max_tokens: 4096,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userPrompt },
+      ],
     });
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return new Response(JSON.stringify({ error: "Rate limit exceeded. Tente novamente em alguns segundos." }), {
-          status: 429,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      if (response.status === 402) {
-        return new Response(JSON.stringify({ error: "Créditos de IA esgotados." }), {
-          status: 402,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      const errText = await response.text();
-      console.error("AI gateway error:", response.status, errText);
-      return new Response(JSON.stringify({ error: "Erro ao processar com IA" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const data = await response.json();
-    let content = data.choices?.[0]?.message?.content || "";
-    content = content.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
-
+    const content = data.choices?.[0]?.message?.content || "";
     let parsed;
     try {
-      parsed = JSON.parse(content);
+      parsed = extractJsonFromContent(content);
     } catch {
       return new Response(JSON.stringify({ error: "IA retornou formato inválido", raw: content }), {
         status: 422,
@@ -198,6 +163,12 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
+    if (e instanceof NvidiaHttpError) {
+      return new Response(JSON.stringify({ error: e.userMessage }), {
+        status: e.status === 429 ? 429 : 502,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     console.error("import-okrs error:", e);
     return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
       status: 500,

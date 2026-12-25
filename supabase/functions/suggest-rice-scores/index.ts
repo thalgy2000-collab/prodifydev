@@ -1,5 +1,6 @@
 // Edge function: suggest-rice-scores
-// Uses Google Gemini to suggest RICE values for a given task/initiative
+// Uses NVIDIA NIM to suggest RICE values for a given task/initiative
+import { callNvidiaChat, extractJsonFromContent, NvidiaHttpError } from '../_shared/nvidia.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -53,14 +54,6 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const apiKey = Deno.env.get('LOVABLE_API_KEY');
-    if (!apiKey) {
-      return new Response(
-        JSON.stringify({ error: 'LOVABLE_API_KEY não configurada' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
-    }
-
     const body = (await req.json()) as RequestBody;
     if (!body?.title || typeof body.title !== 'string') {
       return new Response(
@@ -81,60 +74,31 @@ ${(body.history || []).length === 0 ? '(sem histórico)' : (body.history || []).
 
 Sugira valores RICE coerentes com o contexto e o histórico acima.`;
 
-    const aiResp = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'google/gemini-2.5-pro',
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.4,
-      }),
+    const data = await callNvidiaChat({
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      fallbackModel: 'qwen/qwen4-35b-a3b',
+      temperature: 0.4,
+      max_tokens: 2048,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: userPrompt },
+      ],
     });
 
-    if (!aiResp.ok) {
-      const errText = await aiResp.text();
-      console.error('AI Gateway error:', aiResp.status, errText);
-      if (aiResp.status === 429) {
-        return new Response(
-          JSON.stringify({ error: 'Limite de uso da IA atingido. Tente novamente em instantes.' }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-        );
-      }
-      if (aiResp.status === 402) {
-        return new Response(
-          JSON.stringify({ error: 'Créditos de IA esgotados. Adicione saldo em Settings → Cloud & AI balance.' }),
-          { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-        );
-      }
-      return new Response(
-        JSON.stringify({ error: `Falha na IA (${aiResp.status})`, details: errText }),
-        { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
-    }
-
-    const data = await aiResp.json();
     const text = data?.choices?.[0]?.message?.content || '';
-    let parsed: any;
-    try {
-      parsed = JSON.parse(text);
-    } catch (_e) {
-      // Try to extract JSON block
-      const m = text.match(/\{[\s\S]*\}/);
-      if (m) parsed = JSON.parse(m[0]);
-      else throw new Error('Resposta da IA não é JSON válido');
-    }
+    const parsed = extractJsonFromContent(text);
 
     return new Response(JSON.stringify(parsed), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (e) {
+    if (e instanceof NvidiaHttpError) {
+      return new Response(
+        JSON.stringify({ error: e.userMessage, details: e.body }),
+        { status: e.status === 429 ? 429 : 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
     console.error('suggest-rice-scores error:', e);
     return new Response(
       JSON.stringify({ error: e instanceof Error ? e.message : 'Erro desconhecido' }),
