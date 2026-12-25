@@ -243,6 +243,8 @@ const OKRPage = () => {
     return objectives.some(o => yearRegex.test(o.quarter));
   }, [objectives, selectedYear]);
 
+  const showRetrospectiveButton = hasYearObjectives && selectedYear <= 2026;
+
   const { TourElement } = useFeatureTour('okrs', okrTourSteps);
 
   if (loading) {
@@ -258,7 +260,7 @@ const OKRPage = () => {
           <p className="text-sm text-muted-foreground">Gerencie seus objetivos e resultados-chave</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {hasYearObjectives && (
+          {showRetrospectiveButton && (
             <button
               type="button"
               onClick={() => setWrappedOpen(true)}
@@ -349,7 +351,7 @@ const OKRPage = () => {
               <p className="text-sm text-muted-foreground">
                 {isAnnualView ? `Progresso geral — Ano ${selectedYear}` : `Progresso geral — ${selectedQuarter}`}
               </p>
-              {isAnnualView && hasYearObjectives && (
+              {isAnnualView && showRetrospectiveButton && (
                 <button
                   type="button"
                   onClick={() => setWrappedOpen(true)}
