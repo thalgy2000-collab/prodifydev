@@ -1,12 +1,14 @@
 // Edge function: suggest-rice-scores
 // Uses NVIDIA NIM to suggest RICE values for a given task/initiative
 import { callNvidiaChat, extractJsonFromContent, NvidiaHttpError } from '../_shared/nvidia.ts';
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type',
-};
+import {
+  AI_CORS_HEADERS,
+  AiGuardError,
+  assertProductMember,
+  guardAiRequest,
+  jsonResponse,
+  toGuardErrorResponse,
+} from '../_shared/ai-guard.ts';
 
 interface KR {
   title: string;
@@ -29,6 +31,7 @@ interface RequestBody {
   description?: string;
   keyResults?: KR[];
   history?: HistoryEntry[];
+  product_id?: string;
 }
 
 const SYSTEM_PROMPT = `Você é um especialista em Product Management e no framework RICE de priorização.
@@ -50,16 +53,17 @@ Calibre os valores com base no histórico de outras tarefas do produto para mant
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: corsHeaders });
+    return new Response(null, { headers: AI_CORS_HEADERS });
   }
 
   try {
+    const guard = await guardAiRequest(req, { functionName: 'suggest-rice-scores' });
+
     const body = (await req.json()) as RequestBody;
+    await assertProductMember(guard, body?.product_id);
+
     if (!body?.title || typeof body.title !== 'string') {
-      return new Response(
-        JSON.stringify({ error: 'Campo "title" é obrigatório' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+      return jsonResponse({ error: 'Campo "title" é obrigatório' }, 400);
     }
 
     const userPrompt = `Tarefa a priorizar:
@@ -88,21 +92,16 @@ Sugira valores RICE coerentes com o contexto e o histórico acima.`;
     const text = data?.choices?.[0]?.message?.content || '';
     const parsed = extractJsonFromContent(text);
 
-    return new Response(JSON.stringify(parsed), {
-      status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(parsed);
   } catch (e) {
+    if (e instanceof AiGuardError) {
+      return toGuardErrorResponse(e);
+    }
     if (e instanceof NvidiaHttpError) {
-      return new Response(
-        JSON.stringify({ error: e.userMessage, details: e.body }),
-        { status: e.status === 429 ? 429 : 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+      console.error('suggest-rice-scores upstream error:', e.status, e.body);
+      return jsonResponse({ error: e.userMessage }, e.status === 429 ? 429 : 502);
     }
     console.error('suggest-rice-scores error:', e);
-    return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : 'Erro desconhecido' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-    );
+    return jsonResponse({ error: 'Erro interno ao sugerir scores RICE.' }, 500);
   }
 });

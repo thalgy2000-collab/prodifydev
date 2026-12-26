@@ -190,6 +190,7 @@ const EditBacklogTaskDialog = ({ task, open, onOpenChange, onSave, initiatives }
       const payload = {
         title,
         description: description || '',
+        product_id: activeProduct?.id,
         objectives: objectives.map(o => ({
           id: o.id, title: o.title, quarter: o.quarter,
           keyResults: o.keyResults.map(k => ({ id: k.id, title: k.title, unit: k.unit })),
@@ -240,6 +241,7 @@ const EditBacklogTaskDialog = ({ task, open, onOpenChange, onSave, initiatives }
         task: { title, description: description || '', story_points: storyPoints },
         initiative: { title: initiative.title, description: initiative.description || '' },
         siblings,
+        product_id: activeProduct?.id,
       };
       const { data, error } = await supabase.functions.invoke('suggest-task-impact', { body: payload });
       if (error) throw error;

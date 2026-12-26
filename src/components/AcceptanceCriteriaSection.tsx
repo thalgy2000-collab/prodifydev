@@ -63,7 +63,7 @@ const AcceptanceCriteriaSection = ({ taskId, criteria, addCriterion, updateCrite
     setGenerating(true);
     try {
       const { data, error } = await supabase.functions.invoke('generate-acceptance-criteria', {
-        body: { title, description: taskDescription || '' },
+        body: { title, description: taskDescription || '', product_id: activeProduct?.id },
       });
       if (error) throw error;
       const items: string[] = (data as any)?.criteria || [];

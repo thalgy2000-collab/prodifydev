@@ -1,12 +1,14 @@
 // Edge function: suggest-task-impact
 // Suggests a roadmap_impact percentage (0-100) for a backlog task relative to its initiative
 import { callNvidiaChat, extractToolArgsOrJson, NvidiaHttpError } from '../_shared/nvidia.ts';
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
-};
+import {
+  AI_CORS_HEADERS,
+  AiGuardError,
+  assertProductMember,
+  guardAiRequest,
+  jsonResponse,
+  toGuardErrorResponse,
+} from '../_shared/ai-guard.ts';
 
 interface SiblingTask {
   title: string;
@@ -18,6 +20,7 @@ interface RequestBody {
   task: { title: string; description?: string; story_points?: number | null };
   initiative: { title: string; description?: string };
   siblings?: SiblingTask[];
+  product_id?: string;
 }
 
 const SYSTEM_PROMPT = `Você é um Product Manager experiente. Estime quanto uma tarefa contribui (em %) para a conclusão de uma iniciativa do roadmap.
@@ -27,15 +30,17 @@ Seja realista: tarefas pequenas raramente passam de 15-20%, tarefas centrais pod
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: corsHeaders });
+    return new Response(null, { headers: AI_CORS_HEADERS });
   }
 
   try {
+    const guard = await guardAiRequest(req, { functionName: 'suggest-task-impact' });
+
     const body = (await req.json()) as RequestBody;
+    await assertProductMember(guard, body?.product_id);
+
     if (!body?.task?.title || !body?.initiative?.title) {
-      return new Response(JSON.stringify({ error: 'task.title e initiative.title são obrigatórios' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'task.title e initiative.title são obrigatórios' }, 400);
     }
 
     const siblingsText = (body.siblings || []).length === 0
@@ -87,23 +92,19 @@ Sugira o impacto percentual desta tarefa na conclusão da iniciativa.`;
 
     const parsed = extractToolArgsOrJson(data);
     const impact = Math.max(0, Math.min(100, Math.round(parsed?.impact ?? 0)));
-    return new Response(JSON.stringify({
+    return jsonResponse({
       impact,
       rationale: parsed?.rationale || '',
       confidence: typeof parsed?.confidence === 'number' ? parsed.confidence : 0.5,
-    }), {
-      status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (e) {
+    if (e instanceof AiGuardError) {
+      return toGuardErrorResponse(e);
+    }
     if (e instanceof NvidiaHttpError) {
-      return new Response(JSON.stringify({ error: e.userMessage }), {
-        status: e.status === 429 ? 429 : 502,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: e.userMessage }, e.status === 429 ? 429 : 502);
     }
     console.error('suggest-task-impact error:', e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : 'Erro desconhecido' }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: 'Erro interno ao estimar impacto.' }, 500);
   }
 });

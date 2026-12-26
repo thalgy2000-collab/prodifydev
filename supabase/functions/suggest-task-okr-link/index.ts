@@ -1,22 +1,27 @@
 import { callNvidiaChat, extractToolArgsOrJson, NvidiaHttpError } from '../_shared/nvidia.ts';
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+import {
+  AI_CORS_HEADERS,
+  AiGuardError,
+  assertProductMember,
+  guardAiRequest,
+  jsonResponse,
+  toGuardErrorResponse,
+} from '../_shared/ai-guard.ts';
 
 interface KRInput { id: string; title: string; unit?: string; }
 interface ObjectiveInput { id: string; title: string; quarter?: string; keyResults: KRInput[]; }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
+  if (req.method === 'OPTIONS') return new Response(null, { headers: AI_CORS_HEADERS });
 
   try {
-    const { title, description, objectives } = await req.json();
+    const guard = await guardAiRequest(req, { functionName: 'suggest-task-okr-link' });
+
+    const { title, description, objectives, product_id } = await req.json();
+    await assertProductMember(guard, product_id);
+
     if (!title || !Array.isArray(objectives) || objectives.length === 0) {
-      return new Response(JSON.stringify({ error: 'title e objectives são obrigatórios' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'title e objectives são obrigatórios' }, 400);
     }
 
     const objectiveIds = objectives.map((o: ObjectiveInput) => o.id);
@@ -75,22 +80,20 @@ Deno.serve(async (req) => {
       if (!obj?.keyResults.some(k => k.id === key_result_id)) key_result_id = null;
     }
 
-    return new Response(JSON.stringify({
+    return jsonResponse({
       objective_id,
       key_result_id,
       confidence: typeof parsed?.confidence === 'number' ? Math.max(0, Math.min(1, parsed.confidence)) : 0,
       rationale: typeof parsed?.rationale === 'string' ? parsed.rationale : '',
-    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    });
   } catch (e) {
+    if (e instanceof AiGuardError) {
+      return toGuardErrorResponse(e);
+    }
     if (e instanceof NvidiaHttpError) {
-      return new Response(JSON.stringify({ error: e.userMessage }), {
-        status: e.status === 429 ? 429 : 502,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: e.userMessage }, e.status === 429 ? 429 : 502);
     }
     console.error('suggest-task-okr-link error', e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : 'Erro desconhecido' }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: 'Erro interno ao sugerir vínculo com OKR.' }, 500);
   }
 });
