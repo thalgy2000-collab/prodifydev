@@ -75,7 +75,7 @@ const ImportTasksDialog = ({ mode, onImported, addTask }: Props) => {
     if (!activeProduct?.id) throw new Error('Selecione um produto.');
 
     const { data, error } = await supabase.functions.invoke('import-tasks', {
-      body: payload,
+      body: { ...payload, product_id: activeProduct.id },
       headers: { Authorization: `Bearer ${accessToken}` },
     });
 

@@ -3,11 +3,14 @@ import { Buffer } from "node:buffer";
 import { getDocumentProxy, extractText } from "https://esm.sh/unpdf@0.12.1";
 import mammoth from "npm:mammoth@1.12.0";
 import { callNvidiaChat, extractJsonFromContent, NvidiaHttpError } from "../_shared/nvidia.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import {
+  AI_CORS_HEADERS,
+  AiGuardError,
+  assertProductMember,
+  guardAiRequest,
+  jsonResponse,
+  toGuardErrorResponse,
+} from "../_shared/ai-guard.ts";
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
@@ -84,10 +87,12 @@ async function extractTextFromUpload(
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
+    return new Response(null, { headers: AI_CORS_HEADERS });
   }
 
   try {
+    const guard = await guardAiRequest(req, { functionName: "import-okrs", maxRequests: 10 });
+
     const body = await req.json() as {
       fileBase64?: string;
       fileName?: string;
@@ -96,6 +101,8 @@ serve(async (req) => {
       product_id?: string;
       quarter?: string;
     };
+
+    await assertProductMember(guard, body?.product_id);
 
     console.log("[import-okrs] received body keys:", Object.keys(body || {}), {
       hasText: !!body?.text,
@@ -112,15 +119,22 @@ serve(async (req) => {
       const name = typeof body.fileName === "string" && body.fileName.trim()
         ? body.fileName.trim()
         : "upload.bin";
-      textForAi = await extractTextFromUpload(body.fileBase64, name);
+      try {
+        textForAi = await extractTextFromUpload(body.fileBase64, name);
+      } catch (err) {
+        return jsonResponse(
+          { error: err instanceof Error ? err.message : "Erro ao ler o arquivo enviado." },
+          400,
+        );
+      }
     } else if (body.text && typeof body.text === "string" && body.text.trim().length > 0) {
       textForAi = body.text.trim();
     } else if (body.fileContent && typeof body.fileContent === "string") {
       textForAi = body.fileContent.trim();
     } else {
-      return new Response(
-        JSON.stringify({ error: "Envie 'text' (conteúdo) ou 'fileBase64' + 'fileName'." }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      return jsonResponse(
+        { error: "Envie 'text' (conteúdo) ou 'fileBase64' + 'fileName'." },
+        400,
       );
     }
 
@@ -129,9 +143,9 @@ serve(async (req) => {
       : "Q2 2026";
 
     if (!textForAi) {
-      return new Response(
-        JSON.stringify({ error: "Não foi possível extrair texto do arquivo. Tente outro PDF ou formato." }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      return jsonResponse(
+        { error: "Não foi possível extrair texto do arquivo. Tente outro PDF ou formato." },
+        400,
       );
     }
 
@@ -152,27 +166,24 @@ serve(async (req) => {
     let parsed;
     try {
       parsed = extractJsonFromContent(content);
-    } catch {
-      return new Response(JSON.stringify({ error: "IA retornou formato inválido", raw: content }), {
-        status: 422,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+    } catch (parseErr) {
+      console.error("[import-okrs] invalid AI JSON output", {
+        length: content.length,
+        preview: content.slice(0, 200),
+        error: parseErr,
       });
+      return jsonResponse({ error: "IA retornou formato inválido. Tente novamente." }, 422);
     }
 
-    return new Response(JSON.stringify(parsed), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return jsonResponse(parsed);
   } catch (e) {
+    if (e instanceof AiGuardError) {
+      return toGuardErrorResponse(e);
+    }
     if (e instanceof NvidiaHttpError) {
-      return new Response(JSON.stringify({ error: e.userMessage }), {
-        status: e.status === 429 ? 429 : 502,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: e.userMessage }, e.status === 429 ? 429 : 502);
     }
     console.error("import-okrs error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Erro interno ao importar OKRs." }, 500);
   }
 });

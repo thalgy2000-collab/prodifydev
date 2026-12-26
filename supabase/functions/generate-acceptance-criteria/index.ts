@@ -1,19 +1,24 @@
 import { callNvidiaChat, extractToolArgsOrJson, NvidiaHttpError } from '../_shared/nvidia.ts';
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+import {
+  AI_CORS_HEADERS,
+  AiGuardError,
+  assertProductMember,
+  guardAiRequest,
+  jsonResponse,
+  toGuardErrorResponse,
+} from '../_shared/ai-guard.ts';
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
+  if (req.method === 'OPTIONS') return new Response(null, { headers: AI_CORS_HEADERS });
 
   try {
-    const { title, description } = await req.json();
+    const guard = await guardAiRequest(req, { functionName: 'generate-acceptance-criteria' });
+
+    const { title, description, product_id } = await req.json();
+    await assertProductMember(guard, product_id);
+
     if (!title || typeof title !== 'string') {
-      return new Response(JSON.stringify({ error: 'title é obrigatório' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'title é obrigatório' }, 400);
     }
 
     const systemPrompt = `Você é um Product Manager experiente. Dada uma tarefa, gere entre 3 e 7 critérios de aceite claros, testáveis, em português, no estilo checklist (frases curtas, verbos no infinitivo ou "Deve..."). Não numere. Não inclua explicações.`;
@@ -59,19 +64,15 @@ Deno.serve(async (req) => {
     }
     criteria = criteria.map((s) => String(s).trim()).filter(Boolean).slice(0, 10);
 
-    return new Response(JSON.stringify({ criteria }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ criteria });
   } catch (e) {
+    if (e instanceof AiGuardError) {
+      return toGuardErrorResponse(e);
+    }
     if (e instanceof NvidiaHttpError) {
-      return new Response(JSON.stringify({ error: e.userMessage }), {
-        status: e.status === 429 ? 429 : 502,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: e.userMessage }, e.status === 429 ? 429 : 502);
     }
     console.error('generate-acceptance-criteria error', e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : 'Erro desconhecido' }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: 'Erro interno ao gerar critérios de aceite.' }, 500);
   }
 });

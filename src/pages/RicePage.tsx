@@ -124,7 +124,7 @@ Evidências: ${contextData.evidencias || 'Nenhuma'}
       `.trim();
 
       const { data, error } = await supabase.functions.invoke('suggest-rice-scores', {
-        body: { title, description: enrichedDescription, keyResults, history },
+        body: { title, description: enrichedDescription, keyResults, history, product_id: activeProduct.id },
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
